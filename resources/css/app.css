@@ -141,3 +141,30 @@
         @apply bg-background text-foreground;
     }
 }
+
+/* Yard sheet: states applied by Shopify Draggable while a car is dragged. */
+.yard-lane:has([data-car]) + .yard-lane-empty {
+    display: none;
+}
+
+.yard-lane.draggable-container--over {
+    background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+}
+
+[data-car].draggable-source--is-dragging {
+    border-style: dashed;
+    opacity: 0.4;
+    box-shadow: none;
+}
+
+[data-car].draggable-mirror {
+    z-index: 50;
+    rotate: 2deg;
+    cursor: grabbing;
+    box-shadow: 0 10px 24px -6px rgb(0 0 0 / 0.35);
+}
+
+body.draggable--is-dragging,
+body.draggable--is-dragging * {
+    cursor: grabbing !important;
+}
