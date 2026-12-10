@@ -14,34 +14,37 @@ class YardSeeder extends Seeder
      */
     public function run(): void
     {
+        // [mark, number, A or C, loaded, destination, which end the #1 end faces]
+        // Sets run A–C–C–A with both cabs facing outwards; CL 2 and RIP each
+        // hold a lone C-car, which can't move until an A-car is put with it.
         $yard = [
             ['ARR 1', 'Arrival', 12, [
-                ['BNSF', '524871', 'box', true, 'CHI'],
-                ['UTLX', '208134', 'tank', true, 'HOU'],
-                ['UTLX', '208135', 'tank', true, 'HOU'],
-                ['CSXT', '261907', 'hopper', true, 'ATL'],
-                ['TTGX', '971402', 'autorack', true, 'CHI'],
-                ['NS', '118356', 'gondola', false, 'ATL'],
-                ['ARMN', '110642', 'reefer', true, 'CHI'],
-                ['GATX', '51276', 'tank', false, 'HOU'],
-                ['CN', '407715', 'box', true, 'KCK'],
-                ['TTZX', '86430', 'flat', true, 'KCK'],
+                ['BNSF', '524871', 'A', true, 'CHI', 'far'],
+                ['UTLX', '208134', 'C', true, 'HOU', 'switching'],
+                ['UTLX', '208135', 'C', true, 'HOU', 'far'],
+                ['CSXT', '261907', 'A', true, 'ATL', 'switching'],
+                ['TTGX', '971402', 'A', true, 'CHI', 'far'],
+                ['NS', '118356', 'C', false, 'ATL', 'switching'],
+                ['ARMN', '110642', 'C', true, 'CHI', 'switching'],
+                ['GATX', '51276', 'A', false, 'HOU', 'switching'],
+                ['CN', '407715', 'C', true, 'KCK', 'far'],
+                ['TTZX', '86430', 'A', true, 'KCK', 'switching'],
             ]],
             ['CL 1', 'Class · CHI', 8, [
-                ['UP', '355120', 'box', true, 'CHI'],
-                ['TTGX', '254418', 'autorack', true, 'CHI'],
+                ['UP', '355120', 'A', true, 'CHI', 'far'],
+                ['TTGX', '254418', 'C', true, 'CHI', 'switching'],
             ]],
             ['CL 2', 'Class · HOU', 8, [
-                ['TILX', '290561', 'tank', true, 'HOU'],
+                ['TILX', '290561', 'C', true, 'HOU', 'switching'],
             ]],
             ['CL 3', 'Class · ATL', 8, []],
             ['CL 4', 'Class · KCK', 8, [
-                ['CPKC', '652283', 'hopper', false, 'KCK'],
-                ['BNSF', '478190', 'hopper', false, 'KCK'],
+                ['CPKC', '652283', 'C', false, 'KCK', 'far'],
+                ['BNSF', '478190', 'A', false, 'KCK', 'switching'],
             ]],
             ['DEP 1', 'Departure', 12, []],
             ['RIP', 'Repair', 4, [
-                ['CSXT', '130448', 'box', false, null],
+                ['CSXT', '130448', 'C', false, null, 'switching'],
             ]],
         ];
 
@@ -53,7 +56,7 @@ class YardSeeder extends Seeder
                 'position' => $trackPosition,
             ]);
 
-            foreach ($cars as $carPosition => [$mark, $number, $carKind, $loaded, $destination]) {
+            foreach ($cars as $carPosition => [$mark, $number, $carKind, $loaded, $destination, $faces]) {
                 Car::query()->create([
                     'track_id' => $track->id,
                     'position' => $carPosition,
@@ -62,6 +65,7 @@ class YardSeeder extends Seeder
                     'kind' => $carKind,
                     'loaded' => $loaded,
                     'destination' => $destination,
+                    'one_end_faces' => $faces,
                 ]);
             }
         }

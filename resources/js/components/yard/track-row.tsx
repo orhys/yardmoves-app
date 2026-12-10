@@ -5,9 +5,11 @@ import type { Car, Track } from '@/types/yard';
 export function TrackRow({
     track,
     onRelease,
+    onEdit,
 }: {
     track: Track;
     onRelease: (car: Car) => void;
+    onEdit: (car: Car) => void;
 }) {
     const full = track.cars.length >= track.capacity;
 
@@ -37,7 +39,12 @@ export function TrackRow({
                     className="yard-lane flex h-full min-h-[4.5rem] flex-wrap content-start gap-2 p-2"
                 >
                     {track.cars.map((car) => (
-                        <CarChip key={car.id} car={car} onRelease={onRelease} />
+                        <CarChip
+                            key={car.id}
+                            car={car}
+                            onRelease={onRelease}
+                            onEdit={onEdit}
+                        />
                     ))}
                 </div>
                 <p className="yard-lane-empty pointer-events-none absolute inset-0 flex items-center px-4 text-xs text-muted-foreground">

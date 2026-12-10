@@ -1,5 +1,9 @@
 <?php
 
+use App\Models\Car;
+use App\Models\Move;
+use App\Models\Track;
+use App\Support\SwitchList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -44,7 +48,76 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+/**
+ * A yard track, added after the existing ones.
+ */
+function track(string $name, int $capacity = 4): Track
 {
-    // ..
+    return Track::query()->create([
+        'name' => $name,
+        'kind' => 'Class',
+        'capacity' => $capacity,
+        'position' => Track::query()->count(),
+    ]);
+}
+
+/**
+ * A loaded BNSF car, set on the switching end of the track. An A-car unless
+ * told otherwise, so it can move on its own.
+ *
+ * @param  'A'|'C'  $kind
+ */
+function car(Track $track, string $number, string $kind = 'A'): Car
+{
+    return Car::query()->create([
+        'track_id' => $track->id,
+        'position' => $track->cars()->count(),
+        'reporting_mark' => 'BNSF',
+        'number' => $number,
+        'kind' => $kind,
+        'loaded' => true,
+    ]);
+}
+
+/**
+ * The numbers of the cars on a track, deepest first (switching end last).
+ *
+ * @return list<string>
+ */
+function standing(Track $track): array
+{
+    return $track->cars()->pluck('number')->all();
+}
+
+/**
+ * Ask for a car to be moved to another track, as a drag on the yard sheet does.
+ */
+function moveCar(Car $car, Track $to): void
+{
+    test()->post(route('moves.store'), ['car_id' => $car->id, 'track_id' => $to->id])
+        ->assertRedirect(route('home'));
+}
+
+/**
+ * @return list<array{moves: list<int>, cars: list<array{label: string, loaded: bool}>, completed: bool, lines: list<array{instruction: string, cars: list<string>}>}>
+ */
+function switchList(): array
+{
+    return SwitchList::compile(Move::query()->with(['car', 'from', 'to'])->orderBy('id')->get());
+}
+
+/**
+ * Each group's lines, written the way the crew reads them.
+ *
+ * @return list<list<string>>
+ */
+function switchLines(): array
+{
+    return array_map(
+        fn (array $group): array => array_map(
+            fn (array $line): string => trim($line['instruction'].'  '.implode(', ', $line['cars'])),
+            $group['lines'],
+        ),
+        switchList(),
+    );
 }

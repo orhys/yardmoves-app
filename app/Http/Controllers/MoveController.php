@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Car;
 use App\Models\Move;
 use App\Models\Track;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,70 +14,89 @@ use Inertia\Inertia;
 class MoveController extends Controller
 {
     /**
-     * Place a car at a position on a track. Moving it to a different track
-     * adds an instruction to the switch list; re-ordering within the same
-     * track does not.
+     * Move a car to another track and write it on the switch list.
+     *
+     * Every track is worked from its switching end (the highest position).
+     * There's no separate engine: a cut moves under an A-car in it. The car
+     * is set on the switching end of the new track, and any cars standing in
+     * front of it are recorded so the list can tell the crew to pull them too
+     * and shove them back (see Move). A move no A-car can make is refused.
      */
     public function store(Request $request): RedirectResponse
     {
         $request->validate([
             'car_id' => ['required', 'integer', 'exists:cars,id'],
             'track_id' => ['required', 'integer', 'exists:tracks,id'],
-            'position' => ['required', 'integer', 'min:0'],
         ]);
 
         $carId = $request->integer('car_id');
         $trackId = $request->integer('track_id');
-        $position = $request->integer('position');
 
-        DB::transaction(function () use ($carId, $trackId, $position): void {
-            $car = Car::query()->findOrFail($carId);
-            $to = Track::query()->findOrFail($trackId);
+        DB::transaction(function () use ($carId, $trackId): void {
+            // Lock the car and the track it's going to so two people dropping
+            // onto the last free spot can't both get it.
+            $car = Car::query()->lockForUpdate()->findOrFail($carId);
+            $to = Track::query()->lockForUpdate()->findOrFail($trackId);
             $from = $car->track;
-            $changingTrack = $from->isNot($to);
 
-            $standing = $to->cars()->whereKeyNot($car->id)->get();
+            // Re-ordering a track takes moves of its own, so a drop back on
+            // the same track does nothing.
+            if ($from->is($to)) {
+                return;
+            }
 
-            if ($changingTrack && $standing->count() >= $to->capacity) {
+            $standing = $to->cars()->count();
+
+            if ($standing >= $to->capacity) {
                 $this->toast('error', "{$to->name} is full ({$to->capacity} cars).");
 
                 return;
             }
 
-            $fromPosition = $car->position;
-            $car->track_id = $to->id;
+            $inFront = $from->cars()
+                ->where('position', '>', $car->position)
+                ->reorder('position', 'desc')
+                ->get();
 
-            $standing->splice(min($position, $standing->count()), 0, [$car]);
-            $standing->values()->each(function (Car $standing, int $index): void {
-                $standing->position = $index;
-                $standing->save();
-            });
+            if ($reason = $this->whyCantMove($car, $from, $inFront)) {
+                $this->toast('error', $reason);
 
-            if ($changingTrack) {
-                $from->closeGaps();
-
-                Move::query()->create([
-                    'car_id' => $car->id,
-                    'from_track_id' => $from->id,
-                    'to_track_id' => $to->id,
-                    'from_position' => $fromPosition,
-                ]);
+                return;
             }
+
+            $blockers = $inFront->map(fn (Car $blocker): string => $blocker->label())->all();
+
+            $fromPosition = $car->position;
+            $car->update(['track_id' => $to->id, 'position' => $standing]);
+            $from->closeGaps();
+
+            Move::query()->create([
+                'car_id' => $car->id,
+                'from_track_id' => $from->id,
+                'to_track_id' => $to->id,
+                'from_position' => $fromPosition,
+                'blockers' => $blockers,
+            ]);
         });
 
         return to_route('home');
     }
 
     /**
-     * Mark an instruction as done, or re-open it.
+     * Mark moves done, or re-open them. The switch list ticks off a group of
+     * moves whose lines were combined all at once.
      */
-    public function update(Request $request, Move $move): RedirectResponse
+    public function update(Request $request): RedirectResponse
     {
         $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'distinct', 'exists:moves,id'],
             'completed' => ['required', 'boolean'],
         ]);
 
-        $move->update(['completed_at' => $data['completed'] ? now() : null]);
+        Move::query()
+            ->whereKey($data['ids'])
+            ->update(['completed_at' => $data['completed'] ? now() : null]);
 
         return to_route('home');
     }
@@ -89,8 +109,22 @@ class MoveController extends Controller
         DB::transaction(function () use ($move): void {
             $car = $move->car;
 
-            if ($move->id !== Move::query()->max('id') || $car->track_id !== $move->to_track_id) {
+            if ($move->id !== Move::query()->max('id')) {
                 $this->toast('error', 'Only the latest move can be undone.');
+
+                return;
+            }
+
+            if ($move->completed_at !== null) {
+                $this->toast('error', 'This move is marked done. Untick it before undoing it.');
+
+                return;
+            }
+
+            // A later move of the same car may have been cleared from the
+            // list, leaving this one looking like the latest.
+            if ($car->track_id !== $move->to_track_id) {
+                $this->toast('error', "{$car->label()} has been moved since, so this move can't be undone.");
 
                 return;
             }
@@ -107,6 +141,12 @@ class MoveController extends Controller
 
             $move->to->closeGaps();
             $move->delete();
+
+            // Keep the break in the switch list if a car was added or released
+            // after this move.
+            if ($move->yard_changed_after) {
+                Move::markYardChanged();
+            }
         });
 
         return to_route('home');
@@ -120,6 +160,28 @@ class MoveController extends Controller
         Move::query()->whereNotNull('completed_at')->delete();
 
         return to_route('home');
+    }
+
+    /**
+     * A cut only moves with an A-car in it, since the engineer drives from an
+     * A-car's cab. A car at the switching end must be an A-car itself. A buried
+     * car is pulled with the cars in front of it, which then go back on their
+     * own, so they need an A-car among them. Mirrored by whyCantMove() in
+     * resources/js/lib/yard.ts.
+     *
+     * @param  Collection<int, Car>  $inFront
+     */
+    private function whyCantMove(Car $car, Track $from, Collection $inFront): ?string
+    {
+        if ($inFront->isEmpty()) {
+            return $car->hasCab()
+                ? null
+                : "{$car->label()} is a C-car with no A-car coupled to it. Put an A-car on the end of {$from->name} first.";
+        }
+
+        return $inFront->contains(fn (Car $blocker): bool => $blocker->hasCab())
+            ? null
+            : "There's no A-car among the cars in front of {$car->label()} to put them back on {$from->name}. Put an A-car on the end of {$from->name} first.";
     }
 
     private function toast(string $type, string $message): void

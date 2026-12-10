@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent } from 'react';
 import type { RefObject } from 'react';
 import { toast } from 'sonner';
 
-type Drop = { carId: number; trackId: number; index: number };
+type Drop = { carId: number; trackId: number };
 
 /**
  * Makes every `[data-car]` inside the board draggable between `[data-track]`
@@ -21,8 +21,11 @@ export function useYardSortable(
     boardRef: RefObject<HTMLElement | null>,
     layoutKey: string,
     onDrop: (drop: Drop) => void,
+    // Returns why a car can't be picked up, or null if it can.
+    whyCantPickUp: (carId: number) => string | null,
 ): void {
     const reportDrop = useEffectEvent(onDrop);
+    const checkPickUp = useEffectEvent(whyCantPickUp);
 
     useEffect(() => {
         const board = boardRef.current;
@@ -62,6 +65,14 @@ export function useYardSortable(
             }
 
             const node = event.originalSource;
+            const reason = checkPickUp(Number(node.dataset.carId));
+
+            if (reason) {
+                event.cancel();
+                toast.error(reason);
+
+                return;
+            }
 
             if (node.parentNode) {
                 home = {
@@ -107,19 +118,18 @@ export function useYardSortable(
                 return;
             }
 
-            const moved =
-                event.newContainer !== event.oldContainer ||
-                event.newIndex !== event.oldIndex;
-
-            drop = moved
-                ? {
-                      carId: Number(
-                          event.dragEvent.originalSource.dataset.carId,
-                      ),
-                      trackId: Number(event.newContainer.dataset.trackId),
-                      index: event.newIndex,
-                  }
-                : null;
+            // Only a drop on another track counts. The car always goes on the
+            // switching end there, wherever it was let go; re-ordering within
+            // a track isn't a single move, so the car just goes back.
+            drop =
+                event.newContainer !== event.oldContainer
+                    ? {
+                          carId: Number(
+                              event.dragEvent.originalSource.dataset.carId,
+                          ),
+                          trackId: Number(event.newContainer.dataset.trackId),
+                      }
+                    : null;
         });
 
         sortable.on('drag:stopped', () => {

@@ -143,6 +143,24 @@ export function AddCarDialog({
                                 </select>
                                 <InputError message={errors.track_id} />
                             </div>
+                            <div className="col-span-2 grid gap-2">
+                                <Label htmlFor="one_end_faces">
+                                    #1 end faces
+                                </Label>
+                                <select
+                                    id="one_end_faces"
+                                    name="one_end_faces"
+                                    className={selectClass}
+                                >
+                                    <option value="switching">
+                                        The switching end (right on the sheet)
+                                    </option>
+                                    <option value="far">
+                                        The far end (left on the sheet)
+                                    </option>
+                                </select>
+                                <InputError message={errors.one_end_faces} />
+                            </div>
                             <DialogFooter className="col-span-2 gap-2">
                                 <DialogClose asChild>
                                     <Button type="button" variant="secondary">
