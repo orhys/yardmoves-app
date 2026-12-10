@@ -132,3 +132,7 @@ npm run types:check    # TypeScript type check
 ```
 
 GitHub Actions runs `composer ci:check` on pushes and pull requests to `main`.
+
+## License
+
+Released under the [MIT License](LICENSE).
